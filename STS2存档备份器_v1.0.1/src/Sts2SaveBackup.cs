@@ -15,8 +15,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("STS2 Save Backup")]
 [assembly: System.Reflection.AssemblyDescription("Slay the Spire 2 旧版整包存档备份器")]
 [assembly: System.Reflection.AssemblyProduct("STS2存档备份器")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
 
 namespace Sts2SaveBackup
 {

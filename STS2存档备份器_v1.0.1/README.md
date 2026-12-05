@@ -5,7 +5,7 @@
 <p align="left">
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?logo=windows">
   <img alt=".NET" src="https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet">
-  <img alt="Version" src="https://img.shields.io/badge/Version-1.0.0-2ea44f">
+  <img alt="Version" src="https://img.shields.io/badge/Version-1.0.1-2ea44f">
 </p>
 
 ## 目录
@@ -71,11 +71,11 @@ STS2 存档备份器是一款运行于 Windows 的本地存档备份工具，用
 
 ## 界面预览
 
-![界面预览](STS2存档备份器_v1.0/docs/screenshot.png)
+![界面预览](STS2存档备份器_v1.0.1/docs/screenshot.png)
 
 自定义备份范围：
 
-![选择备份内容](STS2存档备份器_v1.0/docs/selection.png)
+![选择备份内容](STS2存档备份器_v1.0.1/docs/selection.png)
 
 ## 下载与运行
 
@@ -92,13 +92,13 @@ STS2 存档备份器是一款运行于 Windows 的本地存档备份工具，用
 下载仓库根目录的压缩包：
 
 ```text
-STS2存档备份器_v1.0.zip
+STS2存档备份器_v1.0.1.zip
 ```
 
 解压到固定目录后运行：
 
 ```text
-STS2存档备份器_v1.0\STS2存档备份器.exe
+STS2存档备份器_v1.0.1\STS2存档备份器.exe
 ```
 
 > 请勿直接在压缩包内运行。程序未进行数字签名，首次运行时 Windows SmartScreen 可能提示“未知发布者”，选择“更多信息 → 仍要运行”即可。
@@ -195,7 +195,7 @@ profile3--1794849911689----.zip
 命令行程序：
 
 ```text
-STS2存档备份器_v1.0\sts2-backup-cli.exe
+STS2存档备份器_v1.0.1\sts2-backup-cli.exe
 ```
 
 ### 参数
@@ -272,7 +272,7 @@ STS2存档备份器_v1.0\sts2-backup-cli.exe
 
 ## 从源码构建
 
-源码位于 `STS2存档备份器_v1.0/src/Sts2SaveBackup.cs`，使用 C# 5 与 WinForms 编写。
+源码位于 `STS2存档备份器_v1.0.1/src/Sts2SaveBackup.cs`，使用 C# 5 与 WinForms 编写。
 
 ### 构建环境
 
@@ -282,7 +282,7 @@ STS2存档备份器_v1.0\sts2-backup-cli.exe
 ### 构建命令
 
 ```powershell
-cd STS2存档备份器_v1.0
+cd STS2存档备份器_v1.0.1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
@@ -298,8 +298,8 @@ dist\sts2-backup-cli.exe
 ```text
 .
 ├─ README.md
-├─ STS2存档备份器_v1.0.zip
-└─ STS2存档备份器_v1.0/
+├─ STS2存档备份器_v1.0.1.zip
+└─ STS2存档备份器_v1.0.1/
    ├─ STS2存档备份器.exe
    ├─ sts2-backup-cli.exe
    ├─ build.ps1
@@ -375,6 +375,13 @@ dist\sts2-backup-cli.exe
 - 手动在游戏运行时强制备份，仍可能得到不一致的快照，建议退出游戏后备份。
 
 ## 版本记录
+
+### 1.0.1（2026-12-06）
+
+- 新增“选择备份内容”功能；
+- 支持多选档案位与内容类型（核心、历史、Mod、回放、根配置）；
+- 新增命令行参数 `--profiles`、`--no-core`、`--no-history`、`--no-mods`、`--no-replays`、`--core-only`；
+- 备份指纹包含选择范围，切换选择会重新生成备份。
 
 ### 1.0.0（2026-11-17）
 
