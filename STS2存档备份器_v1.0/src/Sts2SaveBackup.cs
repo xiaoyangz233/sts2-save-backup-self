@@ -233,8 +233,13 @@ namespace Sts2SaveBackup
     {
         public string Remote = "";
         public string Output = "";
+        public string Profiles = "";
         public bool AllProfiles = false;
         public bool IncludeRoot = true;
+        public bool IncludeCore = true;
+        public bool IncludeHistory = true;
+        public bool IncludeMods = true;
+        public bool IncludeReplays = true;
         public bool SkipUnchanged = true;
         public int Keep = 30;
         public int AutoMinutes = 0;
@@ -293,8 +298,13 @@ namespace Sts2SaveBackup
                     string v = line.Substring(idx + 1).Trim();
                     if (k == "remote") s.Remote = v;
                     else if (k == "output") s.Output = v;
+                    else if (k == "profiles") s.Profiles = v;
                     else if (k == "all_profiles") s.AllProfiles = ToBool(v);
                     else if (k == "include_root") s.IncludeRoot = ToBool(v);
+                    else if (k == "include_core") s.IncludeCore = ToBool(v);
+                    else if (k == "include_history") s.IncludeHistory = ToBool(v);
+                    else if (k == "include_mods") s.IncludeMods = ToBool(v);
+                    else if (k == "include_replays") s.IncludeReplays = ToBool(v);
                     else if (k == "skip_unchanged") s.SkipUnchanged = ToBool(v);
                     else if (k == "keep") { int n; if (int.TryParse(v, out n)) s.Keep = n; }
                     else if (k == "auto_minutes") { int n; if (int.TryParse(v, out n)) s.AutoMinutes = n; }
@@ -313,8 +323,13 @@ namespace Sts2SaveBackup
                 {
                     "remote=" + Remote,
                     "output=" + Output,
+                    "profiles=" + Profiles,
                     "all_profiles=" + (AllProfiles ? "1" : "0"),
                     "include_root=" + (IncludeRoot ? "1" : "0"),
+                    "include_core=" + (IncludeCore ? "1" : "0"),
+                    "include_history=" + (IncludeHistory ? "1" : "0"),
+                    "include_mods=" + (IncludeMods ? "1" : "0"),
+                    "include_replays=" + (IncludeReplays ? "1" : "0"),
                     "skip_unchanged=" + (SkipUnchanged ? "1" : "0"),
                     "keep=" + Keep,
                     "auto_minutes=" + AutoMinutes,
@@ -433,20 +448,14 @@ namespace Sts2SaveBackup
         {
             BackupResult result = new BackupResult();
             if (!Directory.Exists(_s.Output)) Directory.CreateDirectory(_s.Output);
+            if (!_s.IncludeCore && !_s.IncludeHistory && !_s.IncludeMods && !_s.IncludeReplays)
+                throw new Exception("请至少选择核心存档、历史记录、Mod 数据、回放中的一项。");
 
-            List<string> profiles;
-            if (_s.AllProfiles) profiles = GamePaths.GetProfiles(_s.Remote);
-            else
-            {
-                string cur = GamePaths.GetCurrentProfile(_s.Remote);
-                profiles = new List<string>();
-                if (!string.IsNullOrEmpty(cur)) profiles.Add(cur);
-                else profiles = GamePaths.GetProfiles(_s.Remote).Take(1).ToList();
-            }
+            List<string> profiles = ResolveProfiles();
+            if (profiles.Count == 0) throw new Exception("没有找到可选择档案，请检查 remote 目录。");
 
-            if (profiles.Count == 0) throw new Exception("没有找到 profile1/profile2/profile3 之类的档案目录。");
-
-            _log("开始备份（" + trigger + "），档案：" + string.Join("、", profiles.ToArray()));
+            _log("开始备份（" + trigger + "），档案：" + string.Join("、", profiles.ToArray()) +
+                 "；内容：" + DescribeSelection());
             long stamp = TimeUtil.ToUnixMs(DateTime.UtcNow);
 
             foreach (string profile in profiles)
@@ -524,6 +533,59 @@ namespace Sts2SaveBackup
             return profile + "--" + stamp + "----.zip";
         }
 
+        private List<string> ResolveProfiles()
+        {
+            List<string> all = GamePaths.GetProfiles(_s.Remote);
+            List<string> selected = new List<string>();
+
+            if (!string.IsNullOrEmpty(_s.Profiles))
+            {
+                foreach (string raw in _s.Profiles.Split(','))
+                {
+                    string name = raw.Trim();
+                    if (name.Length == 0) continue;
+                    string match = null;
+                    foreach (string p in all)
+                    {
+                        if (string.Equals(p, name, StringComparison.OrdinalIgnoreCase)) { match = p; break; }
+                    }
+                    if (match == null) throw new Exception("选择的档案不存在：" + name);
+                    if (!selected.Contains(match)) selected.Add(match);
+                }
+            }
+            else if (_s.AllProfiles)
+            {
+                selected.AddRange(all);
+            }
+            else
+            {
+                string cur = GamePaths.GetCurrentProfile(_s.Remote);
+                if (!string.IsNullOrEmpty(cur) && all.Contains(cur)) selected.Add(cur);
+                else if (all.Count > 0) selected.Add(all[0]);
+            }
+            return selected;
+        }
+
+        private string DescribeSelection()
+        {
+            List<string> parts = new List<string>();
+            if (_s.IncludeCore) parts.Add("核心");
+            if (_s.IncludeHistory) parts.Add("历史");
+            if (_s.IncludeMods) parts.Add("Mod");
+            if (_s.IncludeReplays) parts.Add("回放");
+            if (_s.IncludeRoot) parts.Add("根配置");
+            return parts.Count == 0 ? "无" : string.Join("+", parts.ToArray());
+        }
+
+        private bool ShouldIncludeFile(string relativePath)
+        {
+            string p = relativePath.Replace('\\', '/').ToLowerInvariant();
+            if (p.StartsWith("saves/history/")) return _s.IncludeHistory;
+            if (p.StartsWith("replays/")) return _s.IncludeReplays;
+            if (p.StartsWith("saves/mods/")) return _s.IncludeMods;
+            return _s.IncludeCore;
+        }
+
         private void AddDirectory(ZipArchive archive, string root, string prefix, ref int count, ref long raw)
         {
             List<string> files = Directory.GetFiles(root, "*", SearchOption.AllDirectories).ToList();
@@ -533,6 +595,7 @@ namespace Sts2SaveBackup
             {
                 string full = Path.GetFullPath(file);
                 string rel = full.Substring(rootFull.Length).Replace('\\', '/');
+                if (!ShouldIncludeFile(rel)) continue;
                 AddFile(archive, full, prefix + "/" + rel, ref count, ref raw);
             }
         }
@@ -580,6 +643,13 @@ namespace Sts2SaveBackup
         private string ComputeFingerprint(string profileDir, string profile)
         {
             StringBuilder sb = new StringBuilder();
+            sb.Append("selection|")
+              .Append(_s.IncludeCore ? "1" : "0")
+              .Append(_s.IncludeHistory ? "1" : "0")
+              .Append(_s.IncludeMods ? "1" : "0")
+              .Append(_s.IncludeReplays ? "1" : "0")
+              .Append(_s.IncludeRoot ? "1" : "0")
+              .Append('\n');
             List<string> files = Directory.GetFiles(profileDir, "*", SearchOption.AllDirectories).ToList();
             files.Sort(StringComparer.OrdinalIgnoreCase);
             string rootFull = Path.GetFullPath(profileDir).TrimEnd('\\') + "\\";
@@ -587,6 +657,7 @@ namespace Sts2SaveBackup
             {
                 FileInfo fi = new FileInfo(file);
                 string rel = Path.GetFullPath(file).Substring(rootFull.Length).Replace('\\', '/');
+                if (!ShouldIncludeFile(rel)) continue;
                 sb.Append(profile).Append('/').Append(rel.ToLowerInvariant())
                   .Append('|').Append(fi.Length)
                   .Append('|').Append(fi.LastWriteTimeUtc.Ticks)
@@ -788,7 +859,13 @@ namespace Sts2SaveBackup
                 Console.WriteLine("STS2 存档备份器（命令行）");
                 Console.WriteLine("  --source <remote目录>   默认自动检测");
                 Console.WriteLine("  --output <备份目录>     默认 文档\\STS2存档备份\\<账号>\\2868840");
+                Console.WriteLine("  --profiles <列表>       指定档案位，如 profile3 或 profile1,profile3");
                 Console.WriteLine("  --all                   备份全部档案位（默认只备份当前档案）");
+                Console.WriteLine("  --no-core               不备份核心存档");
+                Console.WriteLine("  --no-history            不备份历史记录");
+                Console.WriteLine("  --no-mods               不备份 Mod 数据");
+                Console.WriteLine("  --no-replays            不备份回放");
+                Console.WriteLine("  --core-only             只备份核心存档");
                 Console.WriteLine("  --no-root               不写入 profile.save / settings.save.backup");
                 Console.WriteLine("  --no-skip               内容未变化也强制新建备份");
                 Console.WriteLine("  --keep <N>              每个档案保留最近 N 份，0=不限");
@@ -803,8 +880,20 @@ namespace Sts2SaveBackup
             if (string.IsNullOrEmpty(s.Remote)) s.Remote = GamePaths.DetectRemote();
             s.Output = Get(opts, "output");
             if (string.IsNullOrEmpty(s.Output)) s.Output = GamePaths.DefaultOutput(s.Remote);
-            s.AllProfiles = flags.Contains("all");
+            s.Profiles = Get(opts, "profiles");
+            s.AllProfiles = flags.Contains("all") && string.IsNullOrEmpty(s.Profiles);
             s.IncludeRoot = !flags.Contains("no-root");
+            s.IncludeCore = !flags.Contains("no-core");
+            s.IncludeHistory = !flags.Contains("no-history");
+            s.IncludeMods = !flags.Contains("no-mods");
+            s.IncludeReplays = !flags.Contains("no-replays");
+            if (flags.Contains("core-only"))
+            {
+                s.IncludeCore = true;
+                s.IncludeHistory = false;
+                s.IncludeMods = false;
+                s.IncludeReplays = false;
+            }
             s.SkipUnchanged = !flags.Contains("no-skip");
             s.Keep = 30;
             string keep = Get(opts, "keep");
@@ -879,8 +968,13 @@ namespace Sts2SaveBackup
         private TextBox _txtRemote;
         private TextBox _txtOutput;
         private Label _lblProfiles;
-        private CheckBox _chkAll;
-        private CheckBox _chkRoot;
+        private Label _lblSelection;
+        private List<string> _selectedProfiles = new List<string>();
+        private bool _selCore = true;
+        private bool _selHistory = true;
+        private bool _selMods = true;
+        private bool _selReplays = true;
+        private bool _selRoot = true;
         private CheckBox _chkSkip;
         private NumericUpDown _numKeep;
         private CheckBox _chkTimer;
@@ -959,15 +1053,17 @@ namespace Sts2SaveBackup
             _grpOptions.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(_grpOptions);
 
-            _chkAll = new CheckBox();
-            _chkAll.Text = "备份全部档案位";
-            _chkAll.Left = 14; _chkAll.Top = 22; _chkAll.Width = 160;
-            _grpOptions.Controls.Add(_chkAll);
+            Button btnSelect = new Button();
+            btnSelect.Text = "选择备份内容...";
+            btnSelect.Left = 14; btnSelect.Top = 19; btnSelect.Width = 142; btnSelect.Height = 28;
+            btnSelect.Click += delegate { SelectBackupContent(); };
+            _grpOptions.Controls.Add(btnSelect);
 
-            _chkRoot = new CheckBox();
-            _chkRoot.Text = "包含 profile.save（指向该档案）";
-            _chkRoot.Left = 190; _chkRoot.Top = 22; _chkRoot.Width = 300;
-            _grpOptions.Controls.Add(_chkRoot);
+            _lblSelection = new Label();
+            _lblSelection.Left = 166; _lblSelection.Top = 24; _lblSelection.Width = 330;
+            _lblSelection.Height = 20;
+            _lblSelection.ForeColor = Color.DimGray;
+            _grpOptions.Controls.Add(_lblSelection);
 
             _chkSkip = new CheckBox();
             _chkSkip.Text = "内容没变就跳过";
@@ -1160,8 +1256,22 @@ namespace Sts2SaveBackup
             if (string.IsNullOrEmpty(_txtRemote.Text)) _txtRemote.Text = GamePaths.DetectRemote();
             _txtOutput.Text = _settings.Output;
             if (string.IsNullOrEmpty(_txtOutput.Text)) _txtOutput.Text = GamePaths.DefaultOutput(_txtRemote.Text);
-            _chkAll.Checked = _settings.AllProfiles;
-            _chkRoot.Checked = _settings.IncludeRoot;
+            _selCore = _settings.IncludeCore;
+            _selHistory = _settings.IncludeHistory;
+            _selMods = _settings.IncludeMods;
+            _selReplays = _settings.IncludeReplays;
+            _selRoot = _settings.IncludeRoot;
+            _selectedProfiles = ParseProfiles(_settings.Profiles);
+            if (_selectedProfiles.Count == 0)
+            {
+                if (_settings.AllProfiles) _selectedProfiles = GamePaths.GetProfiles(_txtRemote.Text);
+                else
+                {
+                    string cur = GamePaths.GetCurrentProfile(_txtRemote.Text);
+                    if (!string.IsNullOrEmpty(cur)) _selectedProfiles.Add(cur);
+                }
+            }
+            NormalizeSelection();
             _chkSkip.Checked = _settings.SkipUnchanged;
             _numKeep.Value = Math.Max(0, Math.Min(9999, _settings.Keep));
             _chkOnExit.Checked = _settings.AutoOnExit;
@@ -1175,14 +1285,95 @@ namespace Sts2SaveBackup
             AppSettings s = new AppSettings();
             s.Remote = _txtRemote.Text.Trim();
             s.Output = _txtOutput.Text.Trim();
-            s.AllProfiles = _chkAll.Checked;
-            s.IncludeRoot = _chkRoot.Checked;
+            s.Profiles = string.Join(",", _selectedProfiles.ToArray());
+            s.AllProfiles = false;
+            s.IncludeCore = _selCore;
+            s.IncludeHistory = _selHistory;
+            s.IncludeMods = _selMods;
+            s.IncludeReplays = _selReplays;
+            s.IncludeRoot = _selRoot;
             s.SkipUnchanged = _chkSkip.Checked;
             s.Keep = (int)_numKeep.Value;
             s.AutoOnExit = _chkOnExit.Checked;
             s.AutoMinutes = _chkTimer.Checked ? (int)_numInterval.Value : 0;
             if (string.IsNullOrEmpty(s.Output)) s.Output = GamePaths.DefaultOutput(s.Remote);
             return s;
+        }
+
+        private static List<string> ParseProfiles(string csv)
+        {
+            List<string> result = new List<string>();
+            if (string.IsNullOrEmpty(csv)) return result;
+            foreach (string part in csv.Split(','))
+            {
+                string name = part.Trim();
+                if (name.Length > 0 && !result.Contains(name)) result.Add(name);
+            }
+            return result;
+        }
+
+        private void NormalizeSelection()
+        {
+            List<string> all = GamePaths.GetProfiles(GetRemote());
+            List<string> normalized = new List<string>();
+            foreach (string selected in _selectedProfiles)
+            {
+                string match = null;
+                foreach (string p in all)
+                {
+                    if (string.Equals(p, selected, StringComparison.OrdinalIgnoreCase)) { match = p; break; }
+                }
+                if (match != null && !normalized.Contains(match)) normalized.Add(match);
+            }
+            if (normalized.Count == 0)
+            {
+                string cur = GamePaths.GetCurrentProfile(GetRemote());
+                if (!string.IsNullOrEmpty(cur) && all.Contains(cur)) normalized.Add(cur);
+                else if (all.Count > 0) normalized.Add(all[0]);
+            }
+            _selectedProfiles = normalized;
+            UpdateSelectionLabel();
+        }
+
+        private void UpdateSelectionLabel()
+        {
+            if (_lblSelection == null) return;
+            List<string> parts = new List<string>();
+            if (_selCore) parts.Add("核心");
+            if (_selHistory) parts.Add("历史");
+            if (_selMods) parts.Add("Mod");
+            if (_selReplays) parts.Add("回放");
+            if (_selRoot) parts.Add("根配置");
+            string profiles;
+            if (_selectedProfiles.Count == 0) profiles = "未选择";
+            else if (_selectedProfiles.Count > 2) profiles = "全部(" + _selectedProfiles.Count + ")";
+            else profiles = string.Join("、", _selectedProfiles.ToArray());
+            string content = parts.Count == 0 ? "未选择" : string.Join("+", parts.ToArray());
+            _lblSelection.Text = profiles + " | " + content;
+        }
+
+        private void SelectBackupContent()
+        {
+            List<string> all = GamePaths.GetProfiles(GetRemote());
+            if (all.Count == 0)
+            {
+                MessageBox.Show(this, "没有找到档案目录，请先确认存档路径。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            using (BackupSelectionForm dlg = new BackupSelectionForm(all, _selectedProfiles, _selCore, _selHistory, _selMods, _selReplays, _selRoot))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _selectedProfiles = dlg.SelectedProfiles;
+                    _selCore = dlg.IncludeCore;
+                    _selHistory = dlg.IncludeHistory;
+                    _selMods = dlg.IncludeMods;
+                    _selReplays = dlg.IncludeReplays;
+                    _selRoot = dlg.IncludeRoot;
+                    UpdateSelectionLabel();
+                    AppendLog("备份范围：" + _lblSelection.Text);
+                }
+            }
         }
 
         private string GetRemote() { return _txtRemote.Text.Trim(); }
@@ -1244,6 +1435,7 @@ namespace Sts2SaveBackup
                 "    档案位：" + (profiles.Count == 0 ? "未找到" : string.Join("、", profiles.ToArray())) +
                 "    游戏：" + running;
             _lblProfiles.ForeColor = profiles.Count == 0 ? Color.Firebrick : Color.DimGray;
+            NormalizeSelection();
         }
 
         private void SetBusy(bool busy)
@@ -1260,6 +1452,12 @@ namespace Sts2SaveBackup
         private void StartBackup(string trigger)
         {
             if (_busy) return;
+            NormalizeSelection();
+            if (!_selCore && !_selHistory && !_selMods && !_selReplays)
+            {
+                MessageBox.Show(this, "请至少选择核心存档、历史记录、Mod 数据、回放中的一项。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             AppSettings s = CollectSettings();
             if (string.IsNullOrEmpty(s.Remote) || !Directory.Exists(s.Remote))
             {
@@ -1515,6 +1713,139 @@ namespace Sts2SaveBackup
                 }
             }
             catch { }
+        }
+    }
+
+    internal sealed class BackupSelectionForm : Form
+    {
+        public List<string> SelectedProfiles = new List<string>();
+        public bool IncludeCore;
+        public bool IncludeHistory;
+        public bool IncludeMods;
+        public bool IncludeReplays;
+        public bool IncludeRoot;
+
+        private readonly List<CheckBox> _profileChecks = new List<CheckBox>();
+        private readonly CheckBox _chkCore;
+        private readonly CheckBox _chkHistory;
+        private readonly CheckBox _chkMods;
+        private readonly CheckBox _chkReplays;
+        private readonly CheckBox _chkRoot;
+
+        public BackupSelectionForm(List<string> profiles, List<string> selected,
+            bool includeCore, bool includeHistory, bool includeMods, bool includeReplays, bool includeRoot)
+        {
+            Text = "选择备份内容";
+            ClientSize = new Size(480, 380);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+
+            GroupBox grpProfiles = new GroupBox();
+            grpProfiles.Text = "要备份的档案位";
+            grpProfiles.Left = 12; grpProfiles.Top = 10; grpProfiles.Width = 456; grpProfiles.Height = 120;
+            Controls.Add(grpProfiles);
+
+            FlowLayoutPanel flow = new FlowLayoutPanel();
+            flow.Left = 12; flow.Top = 22; flow.Width = 338; flow.Height = 86;
+            flow.FlowDirection = FlowDirection.TopDown;
+            flow.WrapContents = false;
+            flow.AutoScroll = true;
+            grpProfiles.Controls.Add(flow);
+
+            foreach (string profile in profiles)
+            {
+                CheckBox cb = new CheckBox();
+                cb.Text = profile;
+                cb.Width = 300;
+                cb.Height = 24;
+                cb.Checked = selected != null && selected.Exists(delegate(string p) { return string.Equals(p, profile, StringComparison.OrdinalIgnoreCase); });
+                flow.Controls.Add(cb);
+                _profileChecks.Add(cb);
+            }
+
+            Button btnAll = new Button();
+            btnAll.Text = "全选";
+            btnAll.Left = 360; btnAll.Top = 24; btnAll.Width = 80; btnAll.Height = 26;
+            btnAll.Click += delegate { foreach (CheckBox cb in _profileChecks) cb.Checked = true; };
+            grpProfiles.Controls.Add(btnAll);
+
+            Button btnNone = new Button();
+            btnNone.Text = "清空";
+            btnNone.Left = 360; btnNone.Top = 58; btnNone.Width = 80; btnNone.Height = 26;
+            btnNone.Click += delegate { foreach (CheckBox cb in _profileChecks) cb.Checked = false; };
+            grpProfiles.Controls.Add(btnNone);
+
+            GroupBox grpContent = new GroupBox();
+            grpContent.Text = "要包含的内容";
+            grpContent.Left = 12; grpContent.Top = 138; grpContent.Width = 456; grpContent.Height = 178;
+            Controls.Add(grpContent);
+
+            _chkCore = MakeContentCheck("核心存档（progress / prefs 等）", 14, 24, includeCore);
+            grpContent.Controls.Add(_chkCore);
+            _chkHistory = MakeContentCheck("历史记录（saves\\history）", 14, 52, includeHistory);
+            grpContent.Controls.Add(_chkHistory);
+            _chkMods = MakeContentCheck("Mod 数据（saves\\mods）", 14, 80, includeMods);
+            grpContent.Controls.Add(_chkMods);
+            _chkReplays = MakeContentCheck("回放（replays）", 14, 108, includeReplays);
+            grpContent.Controls.Add(_chkReplays);
+            _chkRoot = MakeContentCheck("根配置（profile.save + settings.save.backup）", 14, 136, includeRoot);
+            grpContent.Controls.Add(_chkRoot);
+
+            Button btnOk = new Button();
+            btnOk.Text = "确定";
+            btnOk.Left = 330; btnOk.Top = 334; btnOk.Width = 60; btnOk.Height = 28;
+            btnOk.Click += delegate { AcceptSelection(); };
+            Controls.Add(btnOk);
+
+            Button btnCancel = new Button();
+            btnCancel.Text = "取消";
+            btnCancel.Left = 398; btnCancel.Top = 334; btnCancel.Width = 60; btnCancel.Height = 28;
+            btnCancel.DialogResult = DialogResult.Cancel;
+            Controls.Add(btnCancel);
+
+            AcceptButton = btnOk;
+            CancelButton = btnCancel;
+        }
+
+        private static CheckBox MakeContentCheck(string text, int left, int top, bool isChecked)
+        {
+            CheckBox cb = new CheckBox();
+            cb.Text = text;
+            cb.Left = left; cb.Top = top; cb.Width = 420; cb.Height = 24;
+            cb.Checked = isChecked;
+            return cb;
+        }
+
+        private void AcceptSelection()
+        {
+            List<string> selected = new List<string>();
+            foreach (CheckBox cb in _profileChecks)
+            {
+                if (cb.Checked) selected.Add(cb.Text);
+            }
+            if (selected.Count == 0)
+            {
+                MessageBox.Show(this, "请至少选择一个档案位。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (!_chkCore.Checked && !_chkHistory.Checked && !_chkMods.Checked && !_chkReplays.Checked)
+            {
+                MessageBox.Show(this, "请至少选择核心存档、历史记录、Mod 数据、回放中的一项。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            SelectedProfiles = selected;
+            IncludeCore = _chkCore.Checked;
+            IncludeHistory = _chkHistory.Checked;
+            IncludeMods = _chkMods.Checked;
+            IncludeReplays = _chkReplays.Checked;
+            IncludeRoot = _chkRoot.Checked;
+            DialogResult = DialogResult.OK;
+            Close();
         }
     }
 }

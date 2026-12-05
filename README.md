@@ -55,6 +55,7 @@ STS2 存档备份器是一款运行于 Windows 的本地存档备份工具，用
 ## 功能特性
 
 - **整包备份**：一个档案对应一个完整 ZIP，包含 `saves`、`history`、`mods`、`replays`。
+- **自定义备份范围**：可勾选要备份的档案位，并选择是否包含核心存档、历史记录、Mod 数据、回放和根配置。
 - **无 500 文件限制**：历史记录不截断。
 - **多档案支持**：可只备份当前档案，也可一次备份 `profile1` / `profile2` / `profile3`。
 - **独立可还原**：可选在 ZIP 根目录写入 `profile.save` 与 `settings.save.backup`，还原到新环境后仍指向正确档案。
@@ -71,6 +72,10 @@ STS2 存档备份器是一款运行于 Windows 的本地存档备份工具，用
 ## 界面预览
 
 ![界面预览](STS2存档备份器_v1.0/docs/screenshot.png)
+
+自定义备份范围：
+
+![选择备份内容](STS2存档备份器_v1.0/docs/selection.png)
 
 ## 下载与运行
 
@@ -117,9 +122,22 @@ STS2存档备份器_v1.0\STS2存档备份器.exe
 
 ### 手动备份
 
-在主界面点击“立即备份”，程序会为当前 `profile.save` 指向的档案生成一份完整 ZIP。
+在主界面点击“立即备份”，程序会为当前选中的档案生成一份完整 ZIP。
 
-勾选“备份全部档案位”后，会为 `profile1`、`profile2`、`profile3` 分别生成独立 ZIP。
+### 自定义备份范围
+
+点击“选择备份内容...”可以指定本次备份包含哪些内容：
+
+- **档案位**：`profile1`、`profile2`、`profile3` 可多选。
+- **核心存档**：`progress.save`、`prefs.save` 及 `saves` 下的其他基础文件。
+- **历史记录**：`saves\history\*.run`。
+- **Mod 数据**：`saves\mods\`。
+- **回放**：`replays\latest.mcr`。
+- **根配置**：`profile.save` 与 `settings.save.backup`。
+
+至少需要选择一个档案位，并至少选择一种内容。选择结果会保存，下次启动继续使用。
+
+> 只备份部分内容时，ZIP 仍是可独立还原的；还原时只会覆盖 ZIP 中包含的文件，不会删除未包含的历史或 Mod 文件。
 
 ### 自动备份
 
@@ -186,7 +204,13 @@ STS2存档备份器_v1.0\sts2-backup-cli.exe
 | --- | --- |
 | `--source <目录>` | Steam `remote` 目录，默认自动检测 |
 | `--output <目录>` | 备份输出目录，默认 `文档\STS2存档备份\<账号>\2868840` |
+| `--profiles <列表>` | 指定档案位，如 `profile3` 或 `profile1,profile3` |
 | `--all` | 备份全部档案位，默认只备份当前档案 |
+| `--no-core` | 不备份核心存档 |
+| `--no-history` | 不备份历史记录 |
+| `--no-mods` | 不备份 Mod 数据 |
+| `--no-replays` | 不备份回放 |
+| `--core-only` | 只备份核心存档 |
 | `--no-root` | 不写入 `profile.save` 与 `settings.save.backup` |
 | `--no-skip` | 内容未变化时也强制新建备份 |
 | `--keep <N>` | 每个档案保留最近 N 份，`0` 表示不限 |
@@ -208,6 +232,18 @@ STS2存档备份器_v1.0\sts2-backup-cli.exe
   --source "C:\steam\userdata\1021812450\2868840\remote" `
   --output "D:\STS2Backup" `
   --all --keep 20
+
+# 只备份 profile3 的核心存档，不包含历史、Mod、回放
+.\sts2-backup-cli.exe `
+  --source "C:\steam\userdata\1021812450\2868840\remote" `
+  --output "D:\STS2Backup" `
+  --profiles profile3 --core-only
+
+# 备份 profile1 和 profile3，但不备份历史与回放
+.\sts2-backup-cli.exe `
+  --source "C:\steam\userdata\1021812450\2868840\remote" `
+  --output "D:\STS2Backup" `
+  --profiles profile1,profile3 --no-history --no-replays
 
 # 列出备份
 .\sts2-backup-cli.exe --output "D:\STS2Backup" --list
